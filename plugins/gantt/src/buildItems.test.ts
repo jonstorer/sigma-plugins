@@ -3,6 +3,7 @@ import {
   applyLaneMove,
   buildItemsAndGroups,
   buildPathsForRow,
+  compareGroupIds,
   parseGroupCell,
   parseGroupId,
   parseProgress,
@@ -1437,5 +1438,21 @@ describe('buildItemsAndGroups — multi-level', () => {
       'r1|Alpha|Alice',
       'r2|Beta|Alice',
     ])
+  })
+})
+
+describe('compareGroupIds', () => {
+  test('orders lanes by full path, so lanes under one parent stay together', () => {
+    const ids = ['Beta|Alice', 'Alpha|Zed', 'Alpha|Bob', 'Beta|Aaron']
+    expect([...ids].sort(compareGroupIds)).toEqual([
+      'Alpha|Bob',
+      'Alpha|Zed',
+      'Beta|Aaron',
+      'Beta|Alice',
+    ])
+  })
+
+  test('honors escaped pipes inside a segment', () => {
+    expect(compareGroupIds('A\\|B|x', 'A|y')).toBeGreaterThan(0)
   })
 })
