@@ -25,7 +25,11 @@ and exposes its config slots in Sigma's editor panel.
 - One swimlane per unique value in the configured **Group by** column(s).
   Pick multiple columns to build a nested hierarchy (e.g. Region → Team →
   Assignee) — vis-timeline renders each parent level as a collapsible header
-  above its children.
+  above its children. The left rail stays narrow: lane names are drawn
+  vertically (bottom to top) on a single line — a name longer than ~140px ends
+  in an ellipsis, with the full name on hover — and each parent level is one
+  merged vertical cell spanning all of its lanes (one ~30px column per level),
+  rather than a header row.
 - Multi-value group cells (an array or JSON-array string) produce one item per
   value, each in its own swimlane. A plain string is always one group, even if
   it contains commas (e.g. "Research, Plan, & Execute" stays a single lane).
@@ -135,8 +139,6 @@ what makes a one-row-many-lanes move work without collapsing the row.
 - **Multi-value rows.** A row whose Group-by cell holds several values shows up
   in several lanes at once. Dragging one instance to a new lane swaps just that
   value (e.g. `["Alice","Bob"]` → `["Carol","Bob"]`); the others stay put.
-- **Dropping on a parent lane.** With nested groups you can drop onto a parent
-  (non-leaf) row; columns below that level keep their current values.
 - **Merge on collision.** Dropping onto a lane the row already occupies dedupes
   that column's values (the two instances merge).
 - Lane drag turns on together with start/end editing (same `editAction`). If the

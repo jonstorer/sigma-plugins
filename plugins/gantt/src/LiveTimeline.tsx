@@ -9,7 +9,13 @@ import {
   type TimelineOptions,
 } from 'vis-timeline/esnext'
 import moment from 'moment'
-import { applyLaneMove, buildItemsAndGroups, parseGroupId } from './buildItems'
+import {
+  applyLaneMove,
+  buildItemsAndGroups,
+  compareGroupIds,
+  parseGroupId,
+} from './buildItems'
+import { PARENT_COL_PX, syncParentCells } from './parentCells'
 import { isSourceBItemId, mergeSecondarySource } from './secondarySource'
 import { pruneEmptyGroups } from './visibility'
 import { renderItemContent } from './templates'
@@ -244,6 +250,13 @@ export function LiveTimeline({
   const visibleGroups = useMemo(
     () => pruneEmptyGroups(groups, visibleItems),
     [groups, visibleItems],
+  )
+
+  // vis-timeline only ever sees the leaf lanes; the parent levels are drawn as
+  // merged cells beside them (see parentCells.ts).
+  const laneGroups = useMemo(
+    () => visibleGroups.filter((g) => !g.nestedGroups),
+    [visibleGroups],
   )
 
   useEffect(() => {
@@ -498,8 +511,19 @@ export function LiveTimeline({
         template: (item: { start?: unknown; end?: unknown }) =>
           formatDragTooltip(item),
       },
+      // Lanes are passed flat (parents are drawn as merged cells — see
+      // parentCells.ts), so order by the full path rather than the leaf label.
       groupOrder: (a: DataGroup, b: DataGroup) =>
-        String(a.content ?? a.id).localeCompare(String(b.content ?? b.id)),
+        compareGroupIds(String(a.id), String(b.id)),
+      // Stamps each label with its group id so parentCells.ts can find which
+      // lane is which in the rendered rail.
+      groupTemplate: (group?: DataGroup) => {
+        const el = document.createElement('span')
+        el.dataset.groupId = String(group?.id ?? '')
+        el.textContent = String(group?.content ?? '')
+        el.title = el.textContent
+        return el
+      },
       template: (item: TimelineItem) =>
         renderItemContent(item, visualsRef.current),
     }
@@ -560,6 +584,12 @@ export function LiveTimeline({
       hoverCard.style.top = `${Math.max(8, top)}px`
     }
 
+    const redrawParentCells = () => {
+      const labelSet = container.querySelector<HTMLElement>('.vis-labelset')
+      if (labelSet) syncParentCells(labelSet)
+    }
+    tl.on('changed', redrawParentCells)
+
     tl.on('itemover', showHoverCard)
     tl.on('itemout', hideHoverCard)
 
@@ -576,6 +606,7 @@ export function LiveTimeline({
 
     return () => {
       container.removeEventListener('pointerdown', selectOnPointerDown)
+      tl.off('changed', redrawParentCells)
       tl.destroy()
       hoverCard.remove()
       timelineRef.current = null
@@ -650,7 +681,18 @@ export function LiveTimeline({
       // each edit. Untouched rows are now left alone entirely. (A real
       // content change can still legitimately alter a lane's stacked height,
       // which is what withPreservedVerticalScroll guards against.)
-      syncDataSet(groupsDs, visibleGroups)
+      // Reserve the rail room for the parent columns (each leaf label pads
+      // itself by this much; the cells themselves are absolutely positioned,
+      // so they don't count toward the width vis measures).
+      const parentLevels = Math.max(
+        0,
+        ...laneGroups.map((g) => parseGroupId(String(g.id)).length - 1),
+      )
+      containerRef.current?.style.setProperty(
+        '--ts-parent-width',
+        `${parentLevels * PARENT_COL_PX}px`,
+      )
+      syncDataSet(groupsDs, laneGroups)
 
       // setGroups() rebinds the Timeline's rendering to the groups source and
       // resets its internal scroll — only call it on an actual grouped <->
@@ -719,7 +761,7 @@ export function LiveTimeline({
     widenedByItemId,
     widenedByActualId,
     widenedByActualAndProjectionId,
-    visibleGroups,
+    laneGroups,
     groups,
     syncWeekends,
     showProjection,

@@ -78,6 +78,23 @@ export function parseGroupId(id: string): GroupPath {
 }
 
 /**
+ * Order two leaf lane ids top-to-bottom: level by level, alphabetically — the
+ * order vis-timeline's nested groups used to impose. Lanes are passed to
+ * vis-timeline flat now (see parentCells.ts), so it has to sort whole paths
+ * itself; comparing the leaf's own label alone would interleave lanes from
+ * different parents.
+ */
+export function compareGroupIds(a: string, b: string): number {
+  const pa = parseGroupId(a)
+  const pb = parseGroupId(b)
+  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+    const c = pa[i].localeCompare(pb[i])
+    if (c !== 0) return c
+  }
+  return pa.length - pb.length
+}
+
+/**
  * Recompute each group column's value set for a row after one of its
  * lane-instances is dragged from `oldPath` to `newPath`. Group columns are
  * independent (no enforced hierarchy), so each column just swaps its old value
@@ -639,7 +656,6 @@ export function buildItemsAndGroups(
         return ca.localeCompare(cb)
       })
       group.nestedGroups = sortedChildren
-      group.className = 'ts-parent-group'
     }
     groups.push(group)
   }

@@ -191,6 +191,13 @@
 .timeline-host .vis-labelset .vis-label {
   display: flex;
   align-items: center;
+  /* vis makes the label 100% of the rail but leaves its `.vis-inner` as a flex
+     item, which would hug the left edge — center it in the rail instead.
+     The left padding reserves the strip the merged parent cells are drawn
+     over (see `.ts-parent-cells` below); they're absolutely positioned, so
+     vis only measures the rail's width through this padding. */
+  justify-content: center;
+  padding-left: var(--ts-parent-width, 0px);
   background: #f3f3f3;
   /* Lane divider: an inset "groove" line — darker slate than a hairline so it
      reads clearly over the weekend shading, which washed out the old border. */
@@ -209,33 +216,40 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 10px 12px;
+  justify-content: center;
+  text-align: center;
+  padding: 10px 8px;
+  min-width: 38px;
   font-weight: 500;
   font-size: 13px;
   color: #374151;
-  /* Wrap long swimlane labels instead of letting the left rail grow to fit
-     them on one line. max-width caps the rail; normal wrapping breaks at
-     spaces first, and overflow-wrap only splits a word when it alone is too
-     long to fit. The lane grows vertically to fit the wrapped text. */
-  max-width: 200px;
-  white-space: normal;
-  overflow-wrap: break-word;
+  /* Lane names run vertically (bottom to top) so the rail is only one text
+     line wide, leaving the room to the chart. `writing-mode` changes real
+     layout, so vis still measures the narrow width / tall height off this
+     element; the 180deg rotate only flips the reading direction (transforms
+     don't affect layout). */
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+/* One line, never wrapped. Wrapping made the rail width unpredictable: vis
+   pins the lane to its own measured height, so a long name then wrapped at
+   *that* height into as many columns as it needed, and every extra column
+   widened the whole rail. One line keeps the rail one line wide no matter
+   the names; the lane grows with the text up to the cap, and a longer name
+   ends in an ellipsis (the full name is on the label's `title`). */
+.timeline-host .vis-labelset .vis-label .vis-inner > span {
+  display: block;
+  max-height: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .timeline-host .vis-panel.vis-left {
   border-right: 1px solid #e5e7eb;
 }
 
-/* vis-timeline ships a leftover debug rule in its stylesheet —
-   `.vis-group-level-unknown-but-gte1 { border: 1px solid red }` — which it
-   stamps onto nested group bodies, painting a red 1px border around every
-   sub-lane. Neutralize it. */
-.timeline-host .vis-group-level-unknown-but-gte1 {
-  border: none;
-}
-
 /* Swimlane body is transparent so the weekend background bands show through;
-   the grey comes from the center panel below instead. (Parent headers keep
-   their own opaque grey via `.ts-parent-group`.) */
+   the grey comes from the center panel below instead. */
 .timeline-host .vis-foreground .vis-group {
   background-color: transparent;
   /* Lane divider: an inset "groove" line — darker slate than a hairline so it
@@ -266,77 +280,50 @@
   );
 }
 
-/* Parent header rows (groups with nestedGroups). `ts-parent-group` is set on
-   BOTH the label and the foreground body so their heights + background match
-   (vis only applies its own `.vis-nesting-group` to the label side). The
-   grouping bar is a slightly darker grey than the lanes so it reads as a header
-   without breaking the all-grey field; sentence-case bold name. */
-.timeline-host .vis-labelset .vis-label.ts-parent-group,
-.timeline-host .vis-foreground .vis-group.ts-parent-group {
-  background: #e6e6e6;
-  border-bottom: 1px solid #dadada;
-  /* Not the leaf groove — headers keep their own hairline. */
-  box-shadow: none;
+/* Parent levels of a multi-level grouping. They are NOT vis-timeline groups
+   (a nested parent is its own full-width row, far too short for vertical text);
+   parentCells.ts draws one merged cell per parent value instead, spanning all
+   of its lanes — like a merged row-group cell in a spreadsheet — in the strip
+   the leaf labels reserve with `--ts-parent-width`. Each level is one column. */
+.timeline-host .vis-labelset .ts-parent-cells {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* Sits over the strip the leaf labels pad out; never taller than the rail
+     content (the cells inside carry their own top/height). */
+  width: var(--ts-parent-width, 0px);
+  height: 100%;
+  pointer-events: none;
+  /* vis re-appends lane labels (full-width, positioned) whenever groups are
+     re-added, e.g. on a data filter change, which would otherwise land them
+     after this layer in the DOM and paint them over the cells. */
+  z-index: 1;
 }
-.timeline-host .vis-labelset .vis-label.ts-parent-group {
-  cursor: pointer;
-}
-.timeline-host .vis-labelset .vis-label.ts-parent-group .vis-inner {
-  /* Header row height lives on the inner too (see the leaf `.vis-inner` note),
-     overriding the leaf 64px so headers stay compact. */
-  min-height: 40px;
+.timeline-host .vis-labelset .ts-parent-cell {
+  position: absolute;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 0 12px;
+  justify-content: center;
+  overflow: hidden;
+  background: #e6e6e6;
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #94a3b8;
   font-size: 13px;
   font-weight: 700;
   color: #111827;
+  pointer-events: auto;
 }
-
-/* Hide vis-timeline's disclosure triangle (the ▶/▼ expand/collapse caret it
-   auto-adds to nested groups). Collapsing still works by clicking the row. */
-.timeline-host .vis-labelset .vis-label.vis-nesting-group:before {
-  display: none;
-}
-
-/* Leaf lanes nested under a parent get a tree spine + elbow connecting them to
-   the group. Drawn on the full-height row and bounded to it (top:0/bottom:0),
-   so the guide stays within the children and never cuts into the parent header
-   above. `vis-nested-group` is vis's own class for nested children;
-   `:not(.ts-parent-group)` excludes mid-tier parents (also nested). */
-.timeline-host .vis-labelset .vis-label.vis-nested-group:not(.ts-parent-group) {
-  position: relative;
-}
-.timeline-host .vis-labelset .vis-label.vis-nested-group:not(.ts-parent-group) .vis-inner {
-  padding-left: 30px;
-}
-.timeline-host .vis-labelset .vis-label.vis-nested-group:not(.ts-parent-group)::before {
-  content: '';
-  position: absolute;
-  left: 16px;
-  top: 0;
-  bottom: 0;
-  width: 1.5px;
-  background: #cbd5e1;
-}
-.timeline-host .vis-labelset .vis-label.vis-nested-group:not(.ts-parent-group)::after {
-  content: '';
-  position: absolute;
-  left: 16px;
-  top: 50%;
-  width: 10px;
-  height: 1.5px;
-  background: #cbd5e1;
-}
-
-/* Deeper nesting indents each additional parent level so 3+ level trees still
-   read hierarchically (the guide sits at the first nested level). */
-.timeline-host .vis-labelset .vis-label.ts-parent-group.vis-group-level-1 .vis-inner {
-  padding-left: 28px;
-}
-.timeline-host .vis-labelset .vis-label.ts-parent-group.vis-group-level-2 .vis-inner {
-  padding-left: 44px;
+.timeline-host .vis-labelset .ts-parent-cell-text {
+  /* Same vertical, bottom-to-top reading as the lane labels. A name longer
+     than its cell is cut off with an ellipsis (full name on hover, via the
+     cell's title) rather than overflowing into the neighbouring group. */
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  max-height: calc(100% - 12px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Item bars — "soft card" look: white, rounded, a soft drop shadow, and the

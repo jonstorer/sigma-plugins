@@ -34,6 +34,7 @@ type CapturedOptions = {
   editable: { updateTime: boolean; updateGroup: boolean }
   itemsAlwaysDraggable: { item: boolean; range: boolean }
   snap: unknown
+  groupTemplate: (group: { id: string; content: string }) => HTMLElement
   onMove: (
     item: {
       id: unknown
@@ -77,7 +78,7 @@ const lastTimelineInstance = () =>
 // Pull the callback LiveTimeline registered for a given Timeline event.
 const lastEventHandler = (event: string) => {
   const call = lastTimelineInstance()
-    .on.mock.calls.find((c) => c[0] === event)
+    .on.mock.calls.findLast((c) => c[0] === event)
   return call?.[1] as
     | ((props: { items?: unknown[]; item?: unknown }) => void)
     | undefined
@@ -981,6 +982,31 @@ describe('LiveTimeline drag editing', () => {
       expect.any(DataSet),
     )
     expect(lastTimelineInstance().setGroups).not.toHaveBeenCalledWith(undefined)
+  })
+
+  test('hands vis-timeline only the leaf lanes — parents are drawn as merged cells, not nested groups', () => {
+    render(
+      <LiveTimeline
+        config={{ ...oneRowConfig, group: ['team_col', 'person_col'] }}
+        data={{ ...oneRowData, team_col: ['Alpha'], person_col: ['Alice'] }}
+      />,
+    )
+    const groups = lastTimelineInstance().setGroups.mock.calls.at(-1)![0] as DataSet<{
+      id: string
+      nestedGroups?: string[]
+    }>
+    expect(groups.getIds()).toEqual(['Alpha|Alice'])
+    expect(groups.get('Alpha|Alice')!.nestedGroups).toBeUndefined()
+  })
+
+  test('lane labels carry their group id (for the merged parent cells) and the full name as a tooltip', () => {
+    render(<LiveTimeline config={oneRowConfig} data={oneRowData} />)
+    const label = lastTimelineOptions().groupTemplate({
+      id: 'Alpha|Epsilon Pre Public Beta Quality Sprint',
+      content: 'Epsilon Pre Public Beta Quality Sprint',
+    })
+    expect(label.dataset.groupId).toBe('Alpha|Epsilon Pre Public Beta Quality Sprint')
+    expect(label.title).toBe('Epsilon Pre Public Beta Quality Sprint')
   })
 
   test('does not clear the items DataSet or re-call setGroups on a no-op data refresh', () => {
