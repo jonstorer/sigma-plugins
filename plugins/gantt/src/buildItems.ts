@@ -1,6 +1,7 @@
 import type { DataGroup, DataItem } from 'vis-timeline/esnext'
 import { addDays, dayBoundDisplaySpan, exactDisplaySpan, parseCellDate } from './weekSpan'
 import type {
+  BlockerIndex,
   BuildResult,
   GroupPath,
   GroupValue,
@@ -440,6 +441,13 @@ export function buildItemsAndGroups(
   const rowIdByItemId = new Map<string, unknown>()
   const originalPathByItemId = new Map<string, GroupPath>()
   const groupValuesByRowId = new Map<string, GroupValue[][]>()
+  const blockers: BlockerIndex = {
+    rows: new Map(),
+    blockedBy: new Map(),
+    blocking: new Map(),
+    itemIdsByKey: new Map(),
+    keyByItemId: new Map(),
+  }
   const errors: string[] = []
 
   const empty = (): BuildResult => ({
@@ -453,6 +461,7 @@ export function buildItemsAndGroups(
     groupColumns: [],
     originalPathByItemId,
     groupValuesByRowId,
+    blockers,
     errors,
   })
 
@@ -469,6 +478,9 @@ export function buildItemsAndGroups(
   const pillColorCol = config.pillColorColumn
   const linkCol = config.linkColumn
   const descCol = config.descriptionColumn
+  const keyCol = config.keyColumn
+  const blockedByCol = config.blockedByColumn
+  const blockingCol = config.blockingColumn
   const actualStartCol = config.actualStartColumn
   const projectedActualEndCol = config.projectedActualEndColumn
 
@@ -488,6 +500,9 @@ export function buildItemsAndGroups(
   const pillColors = pillColorCol ? (data[pillColorCol] ?? []) : []
   const links = linkCol ? (data[linkCol] ?? []) : []
   const descriptions = descCol ? (data[descCol] ?? []) : []
+  const keys = keyCol ? (data[keyCol] ?? []) : []
+  const blockedBys = blockedByCol ? (data[blockedByCol] ?? []) : []
+  const blockingCells = blockingCol ? (data[blockingCol] ?? []) : []
   const actualStarts = actualStartCol ? (data[actualStartCol] ?? []) : []
   const projectedActualEnds = projectedActualEndCol
     ? (data[projectedActualEndCol] ?? [])
@@ -567,6 +582,31 @@ export function buildItemsAndGroups(
     const description = descCol ? String(descriptions[i] ?? '').trim() : ''
 
     const pushItem = (itemId: string, group?: string) => {
+      // Blockers refer to rows by their key-column value (e.g. a Jira key), so
+      // without a key column there's nothing for them to point at. Registered
+      // here (once per rendered item, idempotent per key) rather than per row
+      // so a row that never gets an item — unparseable dates, an empty group
+      // cell — isn't a resolvable blocker either. Keys are trimmed on both
+      // sides (the key cell and the blocked-by values) so stray whitespace
+      // can't break a match.
+      const key = keyCol ? String(keys[i] ?? '').trim() : ''
+      if (key) {
+        if (!blockers.rows.has(key)) {
+          blockers.rows.set(key, { label, start: span.start, end: span.end })
+          const keysOf = (col: string | undefined, cells: unknown[]) =>
+            col
+              ? parseGroupCell(cells[i]).values.map((v) => v.trim()).filter(Boolean)
+              : []
+          const blockedByKeys = keysOf(blockedByCol, blockedBys)
+          if (blockedByKeys.length > 0) blockers.blockedBy.set(key, blockedByKeys)
+          const blockingKeys = keysOf(blockingCol, blockingCells)
+          if (blockingKeys.length > 0) blockers.blocking.set(key, blockingKeys)
+        }
+        blockers.keyByItemId.set(itemId, key)
+        const itemIds = blockers.itemIdsByKey.get(key) ?? []
+        itemIds.push(itemId)
+        blockers.itemIdsByKey.set(key, itemIds)
+      }
       if (pill || pillColor || linkUrl || description) {
         visuals.set(itemId, {
           ...(pill ? { pill } : {}),
@@ -678,6 +718,7 @@ export function buildItemsAndGroups(
     groupColumns: groupCols,
     originalPathByItemId,
     groupValuesByRowId,
+    blockers,
     errors,
   }
 }

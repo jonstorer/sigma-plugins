@@ -15,6 +15,14 @@ import {
   compareGroupIds,
   parseGroupId,
 } from './buildItems'
+import {
+  createBlockerOverlay,
+  emptyBlockerIndex,
+  renderBlockerSection,
+  resolveChain,
+  resolveSelection,
+  syncBlockerOverlay,
+} from './blockers'
 import { PARENT_COL_PX, syncParentCells } from './parentCells'
 import { isSourceBItemId, mergeSecondarySource } from './secondarySource'
 import { pruneEmptyGroups } from './visibility'
@@ -149,6 +157,7 @@ export function LiveTimeline({
   const groupsDsRef = useRef<DataSet<DataGroup> | null>(null)
   const visualsRef = useRef<Map<string, ItemVisual>>(new Map())
   const rowIdByItemIdRef = useRef<Map<string, unknown>>(new Map())
+  const blockersRef = useRef(emptyBlockerIndex())
   const onItemEditRef = useRef<typeof onItemEdit>(onItemEdit)
   const onItemSelectRef = useRef<typeof onItemSelect>(onItemSelect)
   const weekendIdsRef = useRef<string[]>([])
@@ -221,6 +230,7 @@ export function LiveTimeline({
     groupColumns,
     originalPathByItemId,
     groupValuesByRowId,
+    blockers,
   } = primary
 
   // Second source (read-only) merged onto the primary source's
@@ -266,6 +276,13 @@ export function LiveTimeline({
   useEffect(() => {
     rowIdByItemIdRef.current = rowIdByItemId
   }, [rowIdByItemId])
+
+  useEffect(() => {
+    blockersRef.current = blockers
+    // A data change can add/remove/retime blockers under the current
+    // selection; vis fires 'changed' once its redraw settles, which repaints
+    // the overlay (see refreshBlockerChain), so nothing more to do here.
+  }, [blockers])
 
   useEffect(() => {
     showProjectionRef.current = showProjection
@@ -531,6 +548,18 @@ export function LiveTimeline({
     const tl = new Timeline(container, itemsDs, groupsDs, options)
     timelineRef.current = tl
 
+    // Blocked-by arrows exist only for the selected item. The overlay is a
+    // sibling of the timeline (not inside it) so vis never touches it.
+    const blockerOverlay = createBlockerOverlay()
+    container.appendChild(blockerOverlay)
+    const refreshBlockerChain = () => {
+      const [selected] = tl.getSelection()
+      const index = blockersRef.current
+      const selection =
+        selected == null ? null : resolveSelection(String(selected), index)
+      syncBlockerOverlay(container, blockerOverlay, selection)
+    }
+
     // vis-timeline only builds its drag tooltip (the date readout shown while
     // an item's start/end is dragged) for *selected* items. With
     // itemsAlwaysDraggable a body drag can claim the gesture without the item
@@ -540,7 +569,13 @@ export function LiveTimeline({
     const selectOnPointerDown = (event: PointerEvent) => {
       if (!onItemEditRef.current) return
       const itemId = tl.getEventProperties(event).item
-      if (itemId != null) tl.setSelection([itemId])
+      if (itemId != null) {
+        tl.setSelection([itemId])
+        // setSelection doesn't emit 'select', and the click that follows then
+        // finds the selection unchanged and doesn't either — so repaint the
+        // blocker chain here or it would never show in edit mode.
+        refreshBlockerChain()
+      }
     }
     container.addEventListener('pointerdown', selectOnPointerDown)
 
@@ -562,11 +597,22 @@ export function LiveTimeline({
         itemId == null
           ? undefined
           : visualsRef.current.get(String(itemId))?.description
-      if (!description) {
+      // Blocker info is appended below the description (either may be absent).
+      const key =
+        itemId == null ? undefined : blockersRef.current.keyByItemId.get(String(itemId))
+      const chain = key == null ? null : resolveChain(key, blockersRef.current)
+      if (!description && !chain) {
         hideHoverCard()
         return
       }
-      hoverCard.textContent = description
+      hoverCard.replaceChildren()
+      if (description) {
+        const desc = document.createElement('div')
+        desc.className = 'ts-hover-description'
+        desc.textContent = description
+        hoverCard.appendChild(desc)
+      }
+      if (chain) hoverCard.appendChild(renderBlockerSection(chain))
 
       // Measure off-screen, then place near the cursor and flip toward the
       // viewport edge so the card never overflows. Positioned fixed so it
@@ -589,6 +635,8 @@ export function LiveTimeline({
       if (labelSet) syncParentCells(labelSet)
     }
     tl.on('changed', redrawParentCells)
+    tl.on('changed', refreshBlockerChain)
+    tl.on('select', refreshBlockerChain)
 
     tl.on('itemover', showHoverCard)
     tl.on('itemout', hideHoverCard)
@@ -607,8 +655,11 @@ export function LiveTimeline({
     return () => {
       container.removeEventListener('pointerdown', selectOnPointerDown)
       tl.off('changed', redrawParentCells)
+      tl.off('changed', refreshBlockerChain)
+      tl.off('select', refreshBlockerChain)
       tl.destroy()
       hoverCard.remove()
+      blockerOverlay.remove()
       timelineRef.current = null
       itemsDsRef.current = null
       groupsDsRef.current = null

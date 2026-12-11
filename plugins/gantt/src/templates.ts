@@ -2,17 +2,29 @@ import type { TimelineItem } from 'vis-timeline/esnext'
 import { isSourceBItemId } from './secondarySource'
 import type { ItemVisual } from './types'
 
+/**
+ * Every item's content carries `data-item-id` on its outermost element — the
+ * only way to get from a rendered vis-timeline box back to its item id (the
+ * library doesn't put the id in the DOM), which the selection overlay in
+ * blockers.ts needs to find the boxes it highlights and connects.
+ */
 export function renderItemContent(
   item: TimelineItem,
   visualsByItemId: Map<string, ItemVisual>,
-): HTMLElement | string {
+): HTMLElement {
   const visual = visualsByItemId.get(String(item.id))
   const id = String(item.id)
   const text = typeof item.content === 'string' ? item.content : ''
-  if (!visual) return text
+  if (!visual) {
+    const plain = document.createElement('span')
+    plain.dataset.itemId = id
+    plain.textContent = text
+    return plain
+  }
 
   const wrapper = document.createElement('span')
   wrapper.className = 'ts-item-wrapper'
+  wrapper.dataset.itemId = id
 
   // Source A items are draggable, so wrapping the whole pill in a link isn't
   // safe there — in practice that swallows the click a drag-to-edit gesture
@@ -59,6 +71,7 @@ export function renderItemContent(
   // register as a selection) — there's no drag gesture to protect here.
   const link = document.createElement('a')
   link.className = 'ts-item-link-wrap'
+  link.dataset.itemId = id
   link.href = visual.linkUrl
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
