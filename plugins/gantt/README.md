@@ -187,6 +187,9 @@ slot at it.
 | `pillColorColumn` | column (text) | Per-row `#hex` filling the pill background (falls back to the default grey when blank). |
 | `linkColumn` | column (url/text) | Per-row URL. When present, a small link glyph sits at the left of the item (before the pill) and opens the URL in a new tab. Left-anchored so it stays visible as a wide item scrolls. Rows with a blank value show no link. |
 | `descriptionColumn` | column | Shown in the hover card when the item is hovered. |
+| `keyColumn` | column | Optional. This item's own key from the source system (e.g. its Jira key, `PLAT-123`) — the value other rows' blocked-by cells refer to. Separate from `idColumn` (the Sigma record id used for editing). |
+| `blockedByColumn` | column | Optional. Each row's blockers: an array (or JSON array) of the **key column** values of the items that must finish first. Needs `keyColumn`. See [Blocked-by](#blocked-by-dependencies). |
+| `blockingColumn` | column | Optional. The reverse list: per row, the **key column** values of the items that can't finish until this one does. A separate field, not derived from the Blocked-by column — each side shows exactly what its own column says. Needs `keyColumn`. |
 
 ### Projected completion (optional)
 
@@ -377,6 +380,46 @@ at all (every source contributing to it is now hidden, or it only ever had
 items from the now-hidden source) disappears entirely rather than lingering
 as an empty swimlane. In a multi-level hierarchy this is recursive: a parent
 group disappears too once every one of its descendants is empty.
+
+### Blocked-by (dependencies)
+
+Two columns drive this, and both are needed:
+
+- **Key column** — each item's own key from the source system, e.g. its Jira
+  key (`PLAT-123`). This is *not* the Row id column (the Sigma record id used
+  for edit write-back); blockers are matched on the key.
+- **Blocked-by column** — per row, the keys of the items that must finish
+  before this one can: an array, or a JSON-array string. A plain string is one
+  key. Keys are trimmed before matching.
+- **Blocking column** (optional) — per row, the keys of the items this one
+  holds up, in the same format. Nothing is inferred between the two columns:
+  *Blocked by* in the hover comes only from the Blocked-by column and *Blocks*
+  only from the Blocking column, so a link that's one-way in your data stays
+  one-way, and items that (wrongly) block each other don't loop.
+
+- **Hover** an item: the hover card gets a *Blocked by* list under the
+  description (each blocker with the day it ends) and a *Blocks* list of the
+  rows waiting on it. A blocker that ends **after** the item starts is flagged
+  in red — a scheduling conflict. Blocker keys that don't match any item on
+  the chart are counted ("1 not on the chart").
+- **Select** an item (click it) to see its chain, one direction at a time: an
+  item that has blockers shows **what blocks it**, and an item nothing blocks
+  shows **what it blocks** (so picking a child shows its parent, and picking a
+  parent shows its children). Everything outside the chain fades, and
+  an elbow arrow runs from the end of each blocker to the start of the blocked
+  item — amber when the blocker finishes in time, red and dashed when it
+  doesn't, blue for what a selected blocker is holding up. An item in the
+  middle of a chain shows its blockers; the hover card lists both sides. There
+  are no arrows until something is selected. Click empty space to clear.
+- A blocker that's scrolled out of view (another lane, or off to the side)
+  can't be anchored, so its arrow is drawn as a short dashed stub from the
+  visible end instead.
+- A key in several lanes counts as one item: its blockers apply to every
+  instance, and selecting a blocker highlights all of its instances. If two
+  rows share a key, the first one's dates and blockers are used.
+- Without a Key column there's nothing for the blocked-by values to refer to,
+  so the feature is off. The Row id column isn't needed. Only the primary
+  source is supported.
 
 ### Multi-level grouping
 

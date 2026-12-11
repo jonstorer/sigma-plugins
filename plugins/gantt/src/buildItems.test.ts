@@ -1456,3 +1456,101 @@ describe('compareGroupIds', () => {
     expect(compareGroupIds('A\\|B|x', 'A|y')).toBeGreaterThan(0)
   })
 })
+
+describe('blocked-by index', () => {
+  const base = {
+    startDate: 'start_col',
+    endDate: 'end_col',
+    label: 'label_col',
+    // The record id and the Jira key are different columns on purpose: blockers
+    // must resolve by the key, never by the record id.
+    idColumn: 'id_col',
+    keyColumn: 'key_col',
+    blockedByColumn: 'blocked_col',
+  }
+  const data = {
+    start_col: ['2026-05-01', '2026-05-11', 'not a date'],
+    end_col: ['2026-05-08', '2026-05-18', 'nope'],
+    label_col: ['Auth', 'Checkout', 'Broken'],
+    id_col: ['rec-1', 'rec-2', 'rec-3'],
+    key_col: ['PLAT-1', 'PLAT-2', 'PLAT-3'],
+    blocked_col: [[], ['PLAT-1', 'PLAT-3'], []],
+  }
+
+  test('indexes each row by its key with its span, label and blockers', () => {
+    const { blockers } = buildItemsAndGroups(base, data)
+    expect(blockers.rows.get('PLAT-2')).toMatchObject({ label: 'Checkout' })
+    expect(blockers.rows.get('PLAT-2')!.start.getDate()).toBe(11)
+    expect(blockers.blockedBy.get('PLAT-2')).toEqual(['PLAT-1', 'PLAT-3'])
+    expect(blockers.blockedBy.has('PLAT-1')).toBe(false)
+  })
+
+  test('record ids are not keys: a blocker value equal to a record id does not resolve', () => {
+    const { blockers } = buildItemsAndGroups(base, data)
+    expect(blockers.rows.has('rec-1')).toBe(false)
+  })
+
+  test('a row that never gets an item (bad dates) is not a resolvable blocker', () => {
+    const { blockers } = buildItemsAndGroups(base, data)
+    expect(blockers.rows.has('PLAT-3')).toBe(false)
+  })
+
+  test('accepts a JSON-array string cell as well as an array, and trims whitespace on both sides', () => {
+    const { blockers } = buildItemsAndGroups(base, {
+      ...data,
+      key_col: [' PLAT-1 ', 'PLAT-2', 'PLAT-3'],
+      blocked_col: ['', '[" PLAT-1"]', ''],
+    })
+    expect(blockers.rows.has('PLAT-1')).toBe(true)
+    expect(blockers.blockedBy.get('PLAT-2')).toEqual(['PLAT-1'])
+  })
+
+  test('a row in several lanes keeps every rendered item id and maps each back to its key', () => {
+    const { blockers } = buildItemsAndGroups(
+      { ...base, group: 'who_col' },
+      { ...data, who_col: [['Alice', 'Bob'], 'Alice', 'Alice'] },
+    )
+    expect(blockers.itemIdsByKey.get('PLAT-1')).toEqual(['rec-1|Alice', 'rec-1|Bob'])
+    expect(blockers.keyByItemId.get('rec-1|Bob')).toBe('PLAT-1')
+    expect(blockers.itemIdsByKey.get('PLAT-2')).toEqual(['rec-2|Alice'])
+  })
+
+  test('blockers do not need a row id column, only a key column', () => {
+    const { blockers } = buildItemsAndGroups({ ...base, idColumn: undefined }, data)
+    expect(blockers.rows.size).toBe(2)
+    expect(blockers.blockedBy.get('PLAT-2')).toEqual(['PLAT-1', 'PLAT-3'])
+  })
+
+  test('without a key column there is nothing for blockers to refer to', () => {
+    const { blockers } = buildItemsAndGroups({ ...base, keyColumn: undefined }, data)
+    expect(blockers.rows.size).toBe(0)
+    expect(blockers.blockedBy.size).toBe(0)
+  })
+
+  test('Blocking is read from its own column and never mirrored from Blocked-by', () => {
+    const { blockers } = buildItemsAndGroups(
+      { ...base, blockingColumn: 'blocking_col' },
+      // PLAT-1 lists PLAT-2 as blocked; PLAT-2's Blocked-by lists PLAT-1 and
+      // PLAT-3. Nothing is derived either way: each map is just its column.
+      { ...data, blocking_col: [['PLAT-2'], [], []] },
+    )
+    expect(blockers.blocking.get('PLAT-1')).toEqual(['PLAT-2'])
+    expect(blockers.blocking.has('PLAT-2')).toBe(false)
+    expect(blockers.blockedBy.get('PLAT-2')).toEqual(['PLAT-1', 'PLAT-3'])
+  })
+
+  test('a Blocking column alone (no Blocked-by) still builds the index', () => {
+    const { blockers } = buildItemsAndGroups(
+      { ...base, blockedByColumn: undefined, blockingColumn: 'blocking_col' },
+      { ...data, blocking_col: ['["PLAT-2"]', '', ''] },
+    )
+    expect(blockers.blockedBy.size).toBe(0)
+    expect(blockers.blocking.get('PLAT-1')).toEqual(['PLAT-2'])
+  })
+
+  test('without a blocked-by column the index only carries keys and item ids', () => {
+    const { blockers } = buildItemsAndGroups({ ...base, blockedByColumn: undefined }, data)
+    expect(blockers.blockedBy.size).toBe(0)
+    expect(blockers.rows.size).toBe(2)
+  })
+})

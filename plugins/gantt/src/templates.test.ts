@@ -8,17 +8,36 @@ function makeItem(id: string, content = 'Hello'): TimelineItem {
 }
 
 describe('renderItemContent', () => {
-  test('returns plain content string when item has no visual entry', () => {
+  test('renders just the text when item has no visual entry', () => {
     const visuals = new Map<string, ItemVisual>()
     const out = renderItemContent(makeItem('x'), visuals)
-    expect(out).toBe('Hello')
+    expect(out.textContent).toBe('Hello')
+    expect(out.children).toHaveLength(0)
   })
 
-  test('returns empty string when content is not a string and no visual', () => {
+  test('renders empty content when content is not a string and no visual', () => {
     const visuals = new Map<string, ItemVisual>()
     const item = { id: 'x', content: document.createElement('span') }
     const out = renderItemContent(item as TimelineItem, visuals)
-    expect(out).toBe('')
+    expect(out.textContent).toBe('')
+  })
+
+  test('stamps the item id on the outermost element, however the item renders', () => {
+    // blockers.ts finds each rendered box through this attribute.
+    const plain = renderItemContent(makeItem('a|b'), new Map())
+    expect(plain.dataset.itemId).toBe('a|b')
+
+    const withPill = renderItemContent(
+      makeItem('p'),
+      new Map<string, ItemVisual>([['p', { pill: 'P1' }]]),
+    )
+    expect(withPill.dataset.itemId).toBe('p')
+
+    const sourceBLink = renderItemContent(
+      makeItem('b|x'),
+      new Map<string, ItemVisual>([['b|x', { pill: 'P1', linkUrl: 'https://e.com' }]]),
+    )
+    expect(sourceBLink.dataset.itemId).toBe('b|x')
   })
 
   test('renders wrapper with text node when only label exists in visuals', () => {

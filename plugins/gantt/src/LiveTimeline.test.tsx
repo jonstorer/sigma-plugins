@@ -21,6 +21,7 @@ vi.mock('vis-timeline/esnext', async () => {
       getWindow: vi.fn(() => ({ start: new Date(2026, 5, 1), end: new Date(2026, 6, 1) })),
       getEventProperties: vi.fn(() => ({ item: undefined })),
       setSelection: vi.fn(),
+      getSelection: vi.fn(() => []),
     })),
   }
 })
@@ -73,6 +74,7 @@ const lastTimelineInstance = () =>
     getWindow: ReturnType<typeof vi.fn>
     getEventProperties: ReturnType<typeof vi.fn>
     setSelection: ReturnType<typeof vi.fn>
+    getSelection: ReturnType<typeof vi.fn>
   }
 
 // Pull the callback LiveTimeline registered for a given Timeline event.
@@ -1007,6 +1009,91 @@ describe('LiveTimeline drag editing', () => {
     })
     expect(label.dataset.groupId).toBe('Alpha|Epsilon Pre Public Beta Quality Sprint')
     expect(label.title).toBe('Epsilon Pre Public Beta Quality Sprint')
+  })
+
+  describe('blocked-by', () => {
+    const blockedConfig = {
+      ...oneRowConfig,
+      keyColumn: 'key_col',
+      blockedByColumn: 'blocked_col',
+      blockingColumn: 'blocking_col',
+      descriptionColumn: 'desc_col',
+    }
+    const blockedData = {
+      start_col: ['2026-05-01', '2026-05-04', '2026-05-18'],
+      end_col: ['2026-05-08', '2026-05-15', '2026-05-22'],
+      label_col: ['Auth', 'Payments', 'Checkout'],
+      id_col: ['r1', 'r2', 'r3'],
+      // Jira keys, deliberately not the record ids above.
+      key_col: ['PLAT-1', 'PLAT-2', 'PLAT-3'],
+      // Checkout is blocked by both (plus one key that isn't on the chart).
+      blocked_col: [[], [], ['PLAT-1', 'PLAT-2', 'PLAT-999']],
+      // Auth blocks Checkout (the other side of the link above).
+      blocking_col: [['PLAT-3'], [], []],
+      desc_col: ['', '', 'About checkout'],
+    }
+    const hover = (itemId: string) => {
+      const card = document.querySelector<HTMLElement>('.ts-hover-card')!
+      lastEventHandler('itemover')!({
+        item: itemId,
+        event: { clientX: 10, clientY: 10 },
+      } as never)
+      return card
+    }
+
+    test('hover appends the blocker list below the existing description', () => {
+      render(<LiveTimeline config={blockedConfig} data={blockedData} />)
+      const card = hover('r3')
+      expect(card.style.display).toBe('block')
+      expect(card.querySelector('.ts-hover-description')!.textContent).toBe(
+        'About checkout',
+      )
+      const section = card.querySelector('.ts-blockers')!
+      expect(section.textContent).toContain('Blocked by (3)')
+      expect(section.textContent).toContain('Auth')
+      expect(section.textContent).toContain('Payments')
+      expect(section.textContent).toContain('1 not on the chart')
+    })
+
+    test('hover shows the blocker list even when the item has no description', () => {
+      render(<LiveTimeline config={blockedConfig} data={blockedData} />)
+      const card = hover('r1')
+      expect(card.style.display).toBe('block')
+      expect(card.querySelector('.ts-hover-description')).toBeNull()
+      expect(card.textContent).toContain('Blocks (1)')
+      expect(card.textContent).toContain('Checkout')
+    })
+
+    test('hover stays hidden for an item with no description and no blockers', () => {
+      render(
+        <LiveTimeline
+          config={oneRowConfig}
+          data={oneRowData}
+        />,
+      )
+      expect(hover('r1').style.display).toBe('none')
+    })
+
+    test('selecting an item repaints the blocker chain, including via pointerdown in edit mode', () => {
+      const { container } = render(
+        <LiveTimeline config={blockedConfig} data={blockedData} onItemEdit={vi.fn()} />,
+      )
+      const instance = lastTimelineInstance()
+      instance.getEventProperties.mockReturnValue({ item: 'r3' })
+      instance.getSelection.mockReturnValue(['r3'])
+      container
+        .querySelector('.timeline-host')!
+        .dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      expect(
+        container.querySelector<SVGElement>('.ts-blocker-overlay')!.dataset.active,
+      ).toBe('1')
+
+      instance.getSelection.mockReturnValue([])
+      lastEventHandler('select')!({})
+      expect(
+        container.querySelector<SVGElement>('.ts-blocker-overlay')!.dataset.active,
+      ).toBe('0')
+    })
   })
 
   test('does not clear the items DataSet or re-call setGroups on a no-op data refresh', () => {

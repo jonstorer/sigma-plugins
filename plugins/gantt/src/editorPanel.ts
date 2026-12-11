@@ -144,6 +144,33 @@ export const editorPanelConfig: CustomPluginConfigOptions[] = [
     allowMultiple: false,
   },
 
+  // The pair that powers the blocked-by view (needs both): this row's own key
+  // (e.g. its Jira key), and the keys of the rows that block it. Separate from
+  // the row id column above, which is the Sigma record id used for editing.
+  {
+    name: 'keyColumn',
+    type: 'column',
+    label: 'Key column (this item\'s own key, e.g. Jira key — what Blocked-by values refer to, optional)',
+    source: SOURCE,
+    allowMultiple: false,
+  },
+
+  {
+    name: 'blockedByColumn',
+    type: 'column',
+    label: 'Blocked-by column (array of keys of the items that block this one, optional)',
+    source: SOURCE,
+    allowMultiple: false,
+  },
+
+  {
+    name: 'blockingColumn',
+    type: 'column',
+    label: 'Blocking column (array of keys of the items this one blocks, optional)',
+    source: SOURCE,
+    allowMultiple: false,
+  },
+
   // Edit pair and select pair are each two fields (a variable + the action
   // that fires after it's set) — can't be real Sigma groups (both are
   // `variable`/`action-trigger`, not `type: 'text'`; see the note on

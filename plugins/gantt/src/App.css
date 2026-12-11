@@ -153,6 +153,8 @@
 .timeline-host {
   flex: 1 1 auto;
   min-height: 0;
+  /* Anchors the blocked-by arrow overlay (see `.ts-blocker-overlay`). */
+  position: relative;
 }
 
 /* ---- vis-timeline overrides --------------------------------------- */
@@ -793,6 +795,62 @@
   overflow-wrap: anywhere;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
   pointer-events: none;
+}
+
+/* Blocker info appended to the hover card (blockers.ts): the description keeps
+   the card's pre-wrap, this section is normal flow. */
+.ts-hover-description + .ts-blockers {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #e5e7eb;
+}
+.ts-blockers {
+  white-space: normal;
+}
+.ts-blockers-head {
+  margin-top: 4px;
+  font-weight: 700;
+  color: #111827;
+}
+.ts-blockers-head:first-child {
+  margin-top: 0;
+}
+.ts-blocker {
+  display: flex;
+  gap: 6px;
+}
+.ts-blocker-mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+}
+.ts-blocker-ok .ts-blocker-mark {
+  color: #15803d;
+}
+.ts-blocker-late {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.ts-blocker-missing {
+  color: #6b7280;
+  font-style: italic;
+}
+
+/* ---- Blocked-by chain (selection) ---------------------------------- */
+/* Arrows are drawn only for the selected item (blockers.ts). The overlay sits
+   over the whole timeline host, never intercepts the pointer, and is clipped
+   to the lane area in script so it can't paint over the rail or time axis. */
+.ts-blocker-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+/* Everything outside the chain fades; the chain items stay at full opacity
+   with no ring (the arrows carry the color). */
+.timeline-host .vis-item.vis-range.ts-chain-dim {
+  opacity: 0.3;
 }
 
 /* ---- Monday emphasis --------------------------------------------- */

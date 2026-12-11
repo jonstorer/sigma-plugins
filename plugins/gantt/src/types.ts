@@ -32,6 +32,20 @@ export interface TimelineConfig {
   pillColorColumn?: string
   linkColumn?: string
   descriptionColumn?: string
+  /** This row's own key (e.g. its Jira key) — the value other rows' blocked-by
+   * cells refer to. Deliberately separate from `idColumn` (the Sigma record id
+   * used for edit write-back): blockers are keyed by whatever the source
+   * system calls the item, not by a record id. */
+  keyColumn?: string
+  /** Each row's blockers: an array (or JSON array) of the `keyColumn` values
+   * of the rows that must finish before this one can. Needs `keyColumn` set.
+   * See blockers.ts. */
+  blockedByColumn?: string
+  /** Each row's blocking list: an array (or JSON array) of the `keyColumn`
+   * values of the rows that can't finish until this one does. A separate
+   * field from `blockedByColumn` on purpose — neither side is inferred from
+   * the other, so a one-way link in the data stays one-way. */
+  blockingColumn?: string
   editPayloadVariable?: string
   editAction?: string
   recordIdVariable?: string
@@ -64,6 +78,33 @@ export interface ItemVisual {
   linkUrl?: string
   /** Raw value of the configured description column, shown on item hover. */
   description?: string
+}
+
+/** What a "blocked by" key can resolve to: a row that actually got an item. */
+export interface BlockerRowInfo {
+  label: string
+  /** The row's display span (day-bound, `end` exclusive) — what's drawn. */
+  start: Date
+  end: Date
+}
+
+/**
+ * The "blocked by" relationships, keyed by the key-column value (e.g. a Jira
+ * key), not by item id — a row in several lanes is several items but one key.
+ */
+export interface BlockerIndex {
+  /** Key → the row's label and span. */
+  rows: Map<string, BlockerRowInfo>
+  /** Key → keys of the rows that block it, in column order (from the
+   * Blocked-by column only). */
+  blockedBy: Map<string, string[]>
+  /** Key → keys of the rows it blocks, in column order (from the Blocking
+   * column only). */
+  blocking: Map<string, string[]>
+  /** Key → every rendered item id for it (one per lane it appears in). */
+  itemIdsByKey: Map<string, string[]>
+  /** Rendered item id → its key (the reverse of `itemIdsByKey`). */
+  keyByItemId: Map<string, string>
 }
 
 export interface WidenedProjection {
@@ -140,6 +181,8 @@ export interface BuildResult {
   originalPathByItemId: Map<string, GroupPath>
   /** Per row, the current value set of each group column (aligned to groupColumns). */
   groupValuesByRowId: Map<string, GroupValue[][]>
+  /** "Blocked by" relationships; empty unless a key column is configured. */
+  blockers: BlockerIndex
   errors: string[]
 }
 
