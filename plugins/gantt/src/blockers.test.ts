@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   createBlockerOverlay,
   elbowPath,
+  relatedPath,
   renderBlockerSection,
   resolveChain,
   resolveSelection,
@@ -39,6 +40,8 @@ function index(): BlockerIndex {
       ['PLAT-2', ['PLAT-3']],
       ['PLAT-3', ['PLAT-4']],
     ]),
+    // One-way on purpose: Auth lists Mobile, Mobile lists nothing.
+    relatesTo: new Map([['PLAT-1', ['PLAT-4', 'PLAT-404']]]),
     itemIdsByKey,
     keyByItemId: new Map(
       [...itemIdsByKey].flatMap(([key, ids]) => ids.map((id) => [id, key] as const)),
@@ -75,7 +78,7 @@ describe('resolveChain', () => {
     // PLAT-3 still says it's blocked by PLAT-1, but PLAT-1 no longer claims to
     // block anything — so PLAT-1 shows no downstream.
     expect(resolveChain('PLAT-3', idx)!.upstream.map((l) => l.key)).toContain('PLAT-1')
-    expect(resolveChain('PLAT-1', idx)).toBeNull()
+    expect(resolveChain('PLAT-1', idx)!.downstream).toEqual([])
   })
 
   test('counts blocker ids that are not on the chart instead of dropping them silently', () => {
@@ -90,7 +93,7 @@ describe('resolveChain', () => {
   })
 
   test('null when the row has no relationships, or is not on the chart', () => {
-    expect(resolveChain('PLAT-1', { ...index(), blockedBy: new Map(), blocking: new Map() })).toBeNull()
+    expect(resolveChain('PLAT-1', { ...index(), blockedBy: new Map(), blocking: new Map(), relatesTo: new Map() })).toBeNull()
     expect(resolveChain('NOPE-1', index())).toBeNull()
   })
 })
@@ -152,7 +155,64 @@ describe('resolveSelection', () => {
 
   test('null for an item with no key (e.g. source B) or no relationships', () => {
     expect(resolveSelection('b|x', index())).toBeNull()
-    expect(resolveSelection('r1', { ...index(), blockedBy: new Map(), blocking: new Map() })).toBeNull()
+    expect(resolveSelection('r1', { ...index(), blockedBy: new Map(), blocking: new Map(), relatesTo: new Map() })).toBeNull()
+  })
+})
+
+describe('related items', () => {
+  test('resolveChain reads related from the item\'s own cell, with a missing count', () => {
+    const chain = resolveChain('PLAT-1', index())!
+    expect(chain.related.map((l) => l.key)).toEqual(['PLAT-4'])
+    expect(chain.missingRelated).toBe(1)
+  })
+
+  test('relationships are never mirrored: the other side shows nothing', () => {
+    const chain = resolveChain('PLAT-4', index())!
+    expect(chain.related).toEqual([])
+    expect(chain.missingRelated).toBe(0)
+  })
+
+  test('an item with only related items still has a chain and a selection', () => {
+    const idx = index()
+    idx.blockedBy = new Map()
+    idx.blocking = new Map()
+    expect(resolveChain('PLAT-1', idx)).not.toBeNull()
+    expect(resolveSelection('r1', idx)).toMatchObject({
+      upstream: [],
+      downstream: [],
+      related: [{ itemId: 'r4' }],
+    })
+  })
+
+  test('related items ride along with the blocker direction', () => {
+    const idx = index()
+    idx.blockedBy.set('PLAT-1', ['PLAT-2'])
+    const sel = resolveSelection('r1', idx)!
+    expect(sel.direction).toBe('upstream')
+    expect(sel.related).toEqual([{ itemId: 'r4' }])
+  })
+
+  test('renderBlockerSection lists related items with their dates and a missing count', () => {
+    const text = renderBlockerSection(resolveChain('PLAT-1', index())!).textContent
+    expect(text).toContain('Related (2)')
+    expect(text).toContain('Mobile release — Dec 29 – Jan 11')
+    expect(text).toContain('1 not on the chart')
+  })
+})
+
+describe('relatedPath', () => {
+  const box = (left: number, right: number, top: number) => ({ left, right, top, bottom: top + 28 })
+
+  test('joins the facing edges, left to right', () => {
+    expect(relatedPath(box(0, 100, 0), box(200, 300, 60))).toBe('M100,14 L200,74')
+  })
+
+  test('joins the facing edges, right to left', () => {
+    expect(relatedPath(box(200, 300, 0), box(0, 100, 60))).toBe('M200,14 L100,74')
+  })
+
+  test('overlapping bars connect centre to centre', () => {
+    expect(relatedPath(box(0, 100, 0), box(50, 150, 60))).toBe('M50,14 L100,74')
   })
 })
 
@@ -198,10 +258,31 @@ describe('syncBlockerOverlay', () => {
       direction: 'upstream',
       upstream: [{ itemId: 'a', status: 'late' }],
       downstream: [],
+      related: [],
     })
     expect(el.querySelector('#box-b')!.classList).not.toContain('ts-chain-dim')
     expect(el.querySelector('#box-a')!.classList).not.toContain('ts-chain-dim')
     expect(el.querySelector('#box-c')!.classList).toContain('ts-chain-dim')
+    el.remove()
+  })
+
+  test('related items stay lit and get a dotted line with no arrowhead', () => {
+    const el = host()
+    const overlay = createBlockerOverlay()
+    el.appendChild(overlay)
+    syncBlockerOverlay(el, overlay, {
+      selfItemId: 'b',
+      direction: 'downstream',
+      upstream: [],
+      downstream: [],
+      related: [{ itemId: 'a' }],
+    })
+    expect(el.querySelector('#box-a')!.classList).not.toContain('ts-chain-dim')
+    expect(el.querySelector('#box-c')!.classList).toContain('ts-chain-dim')
+    const paths = overlay.querySelectorAll('.ts-blocker-arrows path')
+    expect(paths).toHaveLength(1)
+    expect(paths[0].getAttribute('marker-end')).toBeNull()
+    expect(paths[0].getAttribute('stroke')).toBe('#7c3aed')
     el.remove()
   })
 
@@ -214,6 +295,7 @@ describe('syncBlockerOverlay', () => {
       direction: 'upstream',
       upstream: [{ itemId: 'a', status: 'ok' }],
       downstream: [],
+      related: [],
     })
     syncBlockerOverlay(el, overlay, null)
     expect(el.querySelectorAll('[class*="ts-chain-"]')).toHaveLength(0)

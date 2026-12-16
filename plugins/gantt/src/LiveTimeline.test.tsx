@@ -1064,6 +1064,20 @@ describe('LiveTimeline drag editing', () => {
       expect(card.textContent).toContain('Checkout')
     })
 
+    test('hover lists related items for an item with only a relates-to cell', () => {
+      render(
+        <LiveTimeline
+          config={{ ...oneRowConfig, keyColumn: 'key_col', relatesToColumn: 'relates_col' }}
+          data={{ ...blockedData, relates_col: [['PLAT-2'], [], []] }}
+        />,
+      )
+      const card = hover('r1')
+      expect(card.style.display).toBe('block')
+      expect(card.textContent).toContain('Related (1)')
+      expect(card.textContent).toContain('Payments')
+      expect(card.textContent).not.toContain('Blocked by')
+    })
+
     test('hover stays hidden for an item with no description and no blockers', () => {
       render(
         <LiveTimeline

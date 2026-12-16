@@ -190,6 +190,7 @@ slot at it.
 | `keyColumn` | column | Optional. This item's own key from the source system (e.g. its Jira key, `PLAT-123`) — the value other rows' blocked-by cells refer to. Separate from `idColumn` (the Sigma record id used for editing). |
 | `blockedByColumn` | column | Optional. Each row's blockers: an array (or JSON array) of the **key column** values of the items that must finish first. Needs `keyColumn`. See [Blocked-by](#blocked-by-dependencies). |
 | `blockingColumn` | column | Optional. The reverse list: per row, the **key column** values of the items that can't finish until this one does. A separate field, not derived from the Blocked-by column — each side shows exactly what its own column says. Needs `keyColumn`. |
+| `relatesToColumn` | column | Optional. Per row, the **key column** values of the items it relates to (e.g. Jira "relates to" links). Read one direction only, from this row's own cell — never mirrored from other rows. Needs `keyColumn`. See [Related items](#related-items). |
 
 ### Projected completion (optional)
 
@@ -420,6 +421,21 @@ Two columns drive this, and both are needed:
 - Without a Key column there's nothing for the blocked-by values to refer to,
   so the feature is off. The Row id column isn't needed. Only the primary
   source is supported.
+
+#### Related items
+
+An optional **Relates-to column** adds undirected "see also" links, using the
+same **Key column** as blockers: per row, an array (or JSON array) of the keys
+of the items it relates to. As with blockers, the data is the source of truth —
+each item shows exactly the keys in its own cell and nothing is mirrored, so
+list a link on both rows if you want it to show from both.
+
+- **Hover:** a *Related* list under the blocker lists, with each item's dates
+  (and "n not on the chart" for keys that don't resolve).
+- **Select:** related items stay at full strength and connect to the selection
+  with a violet dotted line, no arrowhead. They're drawn alongside whichever
+  blocker direction is shown. Off-screen items get a short dashed stub.
+- Works on its own: the Blocked-by and Blocking columns aren't required.
 
 ### Multi-level grouping
 

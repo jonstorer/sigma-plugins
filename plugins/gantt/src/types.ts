@@ -46,6 +46,11 @@ export interface TimelineConfig {
    * field from `blockedByColumn` on purpose — neither side is inferred from
    * the other, so a one-way link in the data stays one-way. */
   blockingColumn?: string
+  /** Each row's related items: an array (or JSON array) of the `keyColumn`
+   * values it relates to (e.g. Jira "relates to" links). Read one direction
+   * only, from this row's own cell — never mirrored from other rows. Needs
+   * `keyColumn` set. */
+  relatesToColumn?: string
   editPayloadVariable?: string
   editAction?: string
   recordIdVariable?: string
@@ -101,6 +106,9 @@ export interface BlockerIndex {
   /** Key → keys of the rows it blocks, in column order (from the Blocking
    * column only). */
   blocking: Map<string, string[]>
+  /** Key → keys of the rows it relates to, in column order (from the
+   * Relates-to column only; self and duplicate keys dropped). */
+  relatesTo: Map<string, string[]>
   /** Key → every rendered item id for it (one per lane it appears in). */
   itemIdsByKey: Map<string, string[]>
   /** Rendered item id → its key (the reverse of `itemIdsByKey`). */
