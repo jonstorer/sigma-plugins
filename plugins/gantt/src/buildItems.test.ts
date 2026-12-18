@@ -1548,6 +1548,35 @@ describe('blocked-by index', () => {
     expect(blockers.blocking.get('PLAT-1')).toEqual(['PLAT-2'])
   })
 
+  test('Relates-to is read one direction only, deduped, with self-links dropped', () => {
+    const { blockers } = buildItemsAndGroups(
+      { ...base, relatesToColumn: 'relates_col' },
+      {
+        ...data,
+        // PLAT-1 lists PLAT-2 (twice) and itself; PLAT-2 lists nothing.
+        relates_col: [['PLAT-2', 'PLAT-1', 'PLAT-2'], [], []],
+      },
+    )
+    expect(blockers.relatesTo.get('PLAT-1')).toEqual(['PLAT-2'])
+    expect(blockers.relatesTo.has('PLAT-2')).toBe(false)
+  })
+
+  test('a Relates-to column alone (no blocker columns) still builds the index', () => {
+    const { blockers } = buildItemsAndGroups(
+      { ...base, blockedByColumn: undefined, relatesToColumn: 'relates_col' },
+      { ...data, relates_col: ['["PLAT-2"]', '', ''] },
+    )
+    expect(blockers.relatesTo.get('PLAT-1')).toEqual(['PLAT-2'])
+  })
+
+  test('Relates-to needs a key column', () => {
+    const { blockers } = buildItemsAndGroups(
+      { ...base, keyColumn: undefined, relatesToColumn: 'relates_col' },
+      { ...data, relates_col: [['PLAT-2'], [], []] },
+    )
+    expect(blockers.relatesTo.size).toBe(0)
+  })
+
   test('without a blocked-by column the index only carries keys and item ids', () => {
     const { blockers } = buildItemsAndGroups({ ...base, blockedByColumn: undefined }, data)
     expect(blockers.blockedBy.size).toBe(0)

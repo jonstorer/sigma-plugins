@@ -171,6 +171,14 @@ export const editorPanelConfig: CustomPluginConfigOptions[] = [
     allowMultiple: false,
   },
 
+  {
+    name: 'relatesToColumn',
+    type: 'column',
+    label: 'Relates-to column (array of keys of related items, optional)',
+    source: SOURCE,
+    allowMultiple: false,
+  },
+
   // Edit pair and select pair are each two fields (a variable + the action
   // that fires after it's set) — can't be real Sigma groups (both are
   // `variable`/`action-trigger`, not `type: 'text'`; see the note on

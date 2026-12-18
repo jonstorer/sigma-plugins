@@ -445,6 +445,7 @@ export function buildItemsAndGroups(
     rows: new Map(),
     blockedBy: new Map(),
     blocking: new Map(),
+    relatesTo: new Map(),
     itemIdsByKey: new Map(),
     keyByItemId: new Map(),
   }
@@ -481,6 +482,7 @@ export function buildItemsAndGroups(
   const keyCol = config.keyColumn
   const blockedByCol = config.blockedByColumn
   const blockingCol = config.blockingColumn
+  const relatesToCol = config.relatesToColumn
   const actualStartCol = config.actualStartColumn
   const projectedActualEndCol = config.projectedActualEndColumn
 
@@ -503,6 +505,7 @@ export function buildItemsAndGroups(
   const keys = keyCol ? (data[keyCol] ?? []) : []
   const blockedBys = blockedByCol ? (data[blockedByCol] ?? []) : []
   const blockingCells = blockingCol ? (data[blockingCol] ?? []) : []
+  const relatesToCells = relatesToCol ? (data[relatesToCol] ?? []) : []
   const actualStarts = actualStartCol ? (data[actualStartCol] ?? []) : []
   const projectedActualEnds = projectedActualEndCol
     ? (data[projectedActualEndCol] ?? [])
@@ -601,6 +604,10 @@ export function buildItemsAndGroups(
           if (blockedByKeys.length > 0) blockers.blockedBy.set(key, blockedByKeys)
           const blockingKeys = keysOf(blockingCol, blockingCells)
           if (blockingKeys.length > 0) blockers.blocking.set(key, blockingKeys)
+          const relatesToKeys = [...new Set(keysOf(relatesToCol, relatesToCells))].filter(
+            (k) => k !== key,
+          )
+          if (relatesToKeys.length > 0) blockers.relatesTo.set(key, relatesToKeys)
         }
         blockers.keyByItemId.set(itemId, key)
         const itemIds = blockers.itemIdsByKey.get(key) ?? []

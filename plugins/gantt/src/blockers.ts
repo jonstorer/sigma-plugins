@@ -24,6 +24,18 @@ export interface BlockerChain {
   missing: number
   /** Same, for Blocking keys. */
   missingDownstream: number
+  /** Rows this one relates to (from its own Relates-to cell). No direction
+   * or status: a related item can't be "late". */
+  related: RelatedLink[]
+  /** Relates-to keys that don't resolve to any row on the chart. */
+  missingRelated: number
+}
+
+export interface RelatedLink {
+  key: string
+  label: string
+  start: Date
+  end: Date
 }
 
 export function emptyBlockerIndex(): BlockerIndex {
@@ -31,6 +43,7 @@ export function emptyBlockerIndex(): BlockerIndex {
     rows: new Map(),
     blockedBy: new Map(),
     blocking: new Map(),
+    relatesTo: new Map(),
     itemIdsByKey: new Map(),
     keyByItemId: new Map(),
   }
@@ -82,15 +95,28 @@ export function resolveChain(
     })
   }
 
+  const related: RelatedLink[] = []
+  let missingRelated = 0
+  for (const id of index.relatesTo.get(key) ?? []) {
+    const other = index.rows.get(id)
+    if (!other) {
+      missingRelated++
+      continue
+    }
+    related.push({ key: id, ...other })
+  }
+
   if (
     upstream.length === 0 &&
     downstream.length === 0 &&
     missing === 0 &&
-    missingDownstream === 0
+    missingDownstream === 0 &&
+    related.length === 0 &&
+    missingRelated === 0
   ) {
     return null
   }
-  return { upstream, downstream, missing, missingDownstream }
+  return { upstream, downstream, missing, missingDownstream, related, missingRelated }
 }
 
 // `end` is the exclusive display end (midnight after the last day), so the
@@ -158,6 +184,21 @@ export function renderBlockerSection(chain: BlockerChain): HTMLElement {
     }
     if (chain.missingDownstream > 0) missingLine(chain.missingDownstream)
   }
+  if (chain.related.length > 0 || chain.missingRelated > 0) {
+    heading(`Related (${chain.related.length + chain.missingRelated})`)
+    for (const link of chain.related) {
+      const el = document.createElement('div')
+      el.className = 'ts-blocker ts-blocker-related'
+      const markEl = document.createElement('span')
+      markEl.className = 'ts-blocker-mark'
+      markEl.textContent = '↔'
+      const text = document.createElement('span')
+      text.textContent = `${link.label || link.key} — ${firstDay(link.start)} – ${lastDay(link.end)}`
+      el.append(markEl, text)
+      section.appendChild(el)
+    }
+    if (chain.missingRelated > 0) missingLine(chain.missingRelated)
+  }
   return section
 }
 
@@ -173,6 +214,9 @@ export interface ChainSelection {
   /** Rendered item ids of what the selection blocks. Empty unless
    * `direction` is 'downstream'. */
   downstream: { itemId: string; status: BlockerStatus }[]
+  /** Rendered item ids of the selection's related items. Drawn alongside
+   * whichever blocker direction is shown. */
+  related: { itemId: string }[]
 }
 
 /**
@@ -205,13 +249,16 @@ export function resolveSelection(
         status: link.status,
       })),
     )
+  const related = chain.related.flatMap((link) =>
+    (index.itemIdsByKey.get(link.key) ?? []).map((id) => ({ itemId: id })),
+  )
   const upstream = expand(chain.upstream)
   if (upstream.length > 0) {
-    return { selfItemId: itemId, direction: 'upstream', upstream, downstream: [] }
+    return { selfItemId: itemId, direction: 'upstream', upstream, downstream: [], related }
   }
   const downstream = expand(chain.downstream)
-  if (downstream.length === 0) return null
-  return { selfItemId: itemId, direction: 'downstream', upstream: [], downstream }
+  if (downstream.length === 0 && related.length === 0) return null
+  return { selfItemId: itemId, direction: 'downstream', upstream: [], downstream, related }
 }
 
 export interface Box {
@@ -241,8 +288,32 @@ export function elbowPath(from: Box, to: Box): string {
   return `M${x1},${y1} H${x1 + 8} V${gapY} H${x2 - 10} V${y2} H${x2}`
 }
 
+/**
+ * Route for an undirected related-items link. Bars with a clear gap between
+ * them use the usual elbow (earlier bar's end to later bar's start). Bars that
+ * overlap in time have no sensible "end to start" path, so they're joined by a
+ * short vertical line, dropped from the upper bar to the lower one at a point
+ * near the right end of their *visible* overlap. `bounds` is the visible lane
+ * area: a bar can start before the view (or end after it), and anchoring to its
+ * real edge would draw the line off the page.
+ */
+export function relatedPath(
+  from: Box,
+  to: Box,
+  bounds: { left: number; right: number } = { left: -Infinity, right: Infinity },
+): string {
+  const [first, second] = from.left <= to.left ? [from, to] : [to, from]
+  if (second.left >= first.right + 16) return elbowPath(first, second)
+  const lo = Math.max(first.left, second.left, bounds.left)
+  const hi = Math.min(first.right, second.right, bounds.right)
+  const [upper, lower] = from.top <= to.top ? [from, to] : [to, from]
+  if (hi <= lo || upper.bottom >= lower.top) return elbowPath(first, second)
+  const x = Math.max(lo, hi - 14)
+  return `M${x},${upper.bottom} V${lower.top}`
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg'
-const COLORS = { ok: '#d97706', late: '#dc2626', down: '#2563eb' }
+const COLORS = { ok: '#d97706', late: '#dc2626', down: '#2563eb', related: '#7c3aed' }
 const DIM_CLASS = 'ts-chain-dim'
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
@@ -311,6 +382,7 @@ export function syncBlockerOverlay(
     selection.selfItemId,
     ...selection.upstream.map((u) => u.itemId),
     ...selection.downstream.map((d) => d.itemId),
+    ...selection.related.map((r) => r.itemId),
   ])
   host.querySelectorAll('.vis-item.vis-range').forEach((el) => {
     el.classList.add(DIM_CLASS)
@@ -325,6 +397,9 @@ export function syncBlockerOverlay(
   if (lanes) {
     overlay.style.clipPath = `inset(${lanes.top - hostRect.top}px ${hostRect.right - lanes.right}px ${hostRect.bottom - lanes.bottom}px ${lanes.left - hostRect.left}px)`
   }
+  const visible = lanes
+    ? { left: lanes.left - hostRect.left, right: lanes.right - hostRect.left }
+    : undefined
   const boxOf = (id: string): Box | null => {
     const el = boxes.get(id)
     if (!el) return null
@@ -375,6 +450,28 @@ export function syncBlockerOverlay(
     }
   }
 
+  // Related items: routed along the lanes (see relatedPath), dotted, with no
+  // arrowhead since there's no direction.
+  const drawRelated = (to: string) => {
+    const a = boxOf(selection.selfItemId)
+    const b = boxOf(to)
+    const style = {
+      fill: 'none',
+      stroke: COLORS.related,
+      'stroke-width': '2',
+      'stroke-dasharray': '2 3',
+      'stroke-linecap': 'round',
+    }
+    if (a && b) {
+      arrows.appendChild(svgEl('path', { ...style, d: relatedPath(a, b, visible) }))
+    } else if (b) {
+      const y = midY(b)
+      arrows.appendChild(
+        svgEl('path', { ...style, d: `M${b.left - STUB},${y} h${STUB}` }),
+      )
+    }
+  }
+
   // The selected item itself being off-screen (programmatic selection) leaves
   // nothing meaningful to anchor to.
   if (!self) return
@@ -384,4 +481,5 @@ export function syncBlockerOverlay(
   for (const d of selection.downstream) {
     draw(selection.selfItemId, d.itemId, d.status === 'late' ? 'late' : 'down')
   }
+  for (const r of selection.related) drawRelated(r.itemId)
 }

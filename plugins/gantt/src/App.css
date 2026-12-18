@@ -835,6 +835,9 @@
   color: #6b7280;
   font-style: italic;
 }
+.ts-blocker-related .ts-blocker-mark {
+  color: #7c3aed;
+}
 
 /* ---- Blocked-by chain (selection) ---------------------------------- */
 /* Arrows are drawn only for the selected item (blockers.ts). The overlay sits

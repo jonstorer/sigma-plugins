@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   createBlockerOverlay,
   elbowPath,
+  relatedPath,
   renderBlockerSection,
   resolveChain,
   resolveSelection,
@@ -39,6 +40,8 @@ function index(): BlockerIndex {
       ['PLAT-2', ['PLAT-3']],
       ['PLAT-3', ['PLAT-4']],
     ]),
+    // One-way on purpose: Auth lists Mobile, Mobile lists nothing.
+    relatesTo: new Map([['PLAT-1', ['PLAT-4', 'PLAT-404']]]),
     itemIdsByKey,
     keyByItemId: new Map(
       [...itemIdsByKey].flatMap(([key, ids]) => ids.map((id) => [id, key] as const)),
@@ -75,7 +78,7 @@ describe('resolveChain', () => {
     // PLAT-3 still says it's blocked by PLAT-1, but PLAT-1 no longer claims to
     // block anything — so PLAT-1 shows no downstream.
     expect(resolveChain('PLAT-3', idx)!.upstream.map((l) => l.key)).toContain('PLAT-1')
-    expect(resolveChain('PLAT-1', idx)).toBeNull()
+    expect(resolveChain('PLAT-1', idx)!.downstream).toEqual([])
   })
 
   test('counts blocker ids that are not on the chart instead of dropping them silently', () => {
@@ -90,7 +93,7 @@ describe('resolveChain', () => {
   })
 
   test('null when the row has no relationships, or is not on the chart', () => {
-    expect(resolveChain('PLAT-1', { ...index(), blockedBy: new Map(), blocking: new Map() })).toBeNull()
+    expect(resolveChain('PLAT-1', { ...index(), blockedBy: new Map(), blocking: new Map(), relatesTo: new Map() })).toBeNull()
     expect(resolveChain('NOPE-1', index())).toBeNull()
   })
 })
@@ -152,7 +155,74 @@ describe('resolveSelection', () => {
 
   test('null for an item with no key (e.g. source B) or no relationships', () => {
     expect(resolveSelection('b|x', index())).toBeNull()
-    expect(resolveSelection('r1', { ...index(), blockedBy: new Map(), blocking: new Map() })).toBeNull()
+    expect(resolveSelection('r1', { ...index(), blockedBy: new Map(), blocking: new Map(), relatesTo: new Map() })).toBeNull()
+  })
+})
+
+describe('related items', () => {
+  test('resolveChain reads related from the item\'s own cell, with a missing count', () => {
+    const chain = resolveChain('PLAT-1', index())!
+    expect(chain.related.map((l) => l.key)).toEqual(['PLAT-4'])
+    expect(chain.missingRelated).toBe(1)
+  })
+
+  test('relationships are never mirrored: the other side shows nothing', () => {
+    const chain = resolveChain('PLAT-4', index())!
+    expect(chain.related).toEqual([])
+    expect(chain.missingRelated).toBe(0)
+  })
+
+  test('an item with only related items still has a chain and a selection', () => {
+    const idx = index()
+    idx.blockedBy = new Map()
+    idx.blocking = new Map()
+    expect(resolveChain('PLAT-1', idx)).not.toBeNull()
+    expect(resolveSelection('r1', idx)).toMatchObject({
+      upstream: [],
+      downstream: [],
+      related: [{ itemId: 'r4' }],
+    })
+  })
+
+  test('related items ride along with the blocker direction', () => {
+    const idx = index()
+    idx.blockedBy.set('PLAT-1', ['PLAT-2'])
+    const sel = resolveSelection('r1', idx)!
+    expect(sel.direction).toBe('upstream')
+    expect(sel.related).toEqual([{ itemId: 'r4' }])
+  })
+
+  test('renderBlockerSection lists related items with their dates and a missing count', () => {
+    const text = renderBlockerSection(resolveChain('PLAT-1', index())!).textContent
+    expect(text).toContain('Related (2)')
+    expect(text).toContain('Mobile release — Dec 29 – Jan 11')
+    expect(text).toContain('1 not on the chart')
+  })
+})
+
+describe('relatedPath', () => {
+  const box = (left: number, right: number, top: number) => ({ left, right, top, bottom: top + 28 })
+
+  test('bars with a clear gap use the usual elbow, earlier bar first', () => {
+    const a = box(0, 100, 0)
+    const b = box(200, 300, 60)
+    expect(relatedPath(a, b)).toBe(elbowPath(a, b))
+    expect(relatedPath(b, a)).toBe(elbowPath(a, b))
+  })
+
+  test('overlapping bars are joined by a short vertical line near the right end of the overlap', () => {
+    // Overlap is x 100..300, so the line drops at 286, from the upper bar's
+    // bottom (28) to the lower bar's top (60), whichever order they're given.
+    expect(relatedPath(box(100, 400, 0), box(40, 300, 60))).toBe('M286,28 V60')
+    expect(relatedPath(box(40, 300, 60), box(100, 400, 0))).toBe('M286,28 V60')
+  })
+
+  test('stays inside the visible lanes when a bar starts or ends beyond them', () => {
+    const bounds = { left: 0, right: 800 }
+    // Starts before the view: anchored at the visible left edge, not its real one.
+    expect(relatedPath(box(-500, 300, 0), box(40, 400, 60), bounds)).toBe('M286,28 V60')
+    // Runs past the view's right edge: anchored at the right edge.
+    expect(relatedPath(box(0, 5000, 0), box(0, 5000, 60), bounds)).toBe('M786,28 V60')
   })
 })
 
@@ -198,10 +268,32 @@ describe('syncBlockerOverlay', () => {
       direction: 'upstream',
       upstream: [{ itemId: 'a', status: 'late' }],
       downstream: [],
+      related: [],
     })
     expect(el.querySelector('#box-b')!.classList).not.toContain('ts-chain-dim')
     expect(el.querySelector('#box-a')!.classList).not.toContain('ts-chain-dim')
     expect(el.querySelector('#box-c')!.classList).toContain('ts-chain-dim')
+    el.remove()
+  })
+
+  test('related items stay lit and get a dotted line with no arrowhead', () => {
+    const el = host()
+    const overlay = createBlockerOverlay()
+    el.appendChild(overlay)
+    syncBlockerOverlay(el, overlay, {
+      selfItemId: 'b',
+      direction: 'downstream',
+      upstream: [],
+      downstream: [],
+      related: [{ itemId: 'a' }],
+    })
+    expect(el.querySelector('#box-a')!.classList).not.toContain('ts-chain-dim')
+    expect(el.querySelector('#box-c')!.classList).toContain('ts-chain-dim')
+    const paths = overlay.querySelectorAll('.ts-blocker-arrows path')
+    expect(paths).toHaveLength(1)
+    expect(paths[0].getAttribute('marker-end')).toBeNull()
+    expect(paths[0].getAttribute('d')).toMatch(/^M[\d.,-]+ (H|V)/)
+    expect(paths[0].getAttribute('stroke')).toBe('#7c3aed')
     el.remove()
   })
 
@@ -214,6 +306,7 @@ describe('syncBlockerOverlay', () => {
       direction: 'upstream',
       upstream: [{ itemId: 'a', status: 'ok' }],
       downstream: [],
+      related: [],
     })
     syncBlockerOverlay(el, overlay, null)
     expect(el.querySelectorAll('[class*="ts-chain-"]')).toHaveLength(0)
