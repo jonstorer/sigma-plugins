@@ -203,16 +203,26 @@ describe('related items', () => {
 describe('relatedPath', () => {
   const box = (left: number, right: number, top: number) => ({ left, right, top, bottom: top + 28 })
 
-  test('joins the facing edges, left to right', () => {
-    expect(relatedPath(box(0, 100, 0), box(200, 300, 60))).toBe('M100,14 L200,74')
+  test('bars with a clear gap use the usual elbow, earlier bar first', () => {
+    const a = box(0, 100, 0)
+    const b = box(200, 300, 60)
+    expect(relatedPath(a, b)).toBe(elbowPath(a, b))
+    expect(relatedPath(b, a)).toBe(elbowPath(a, b))
   })
 
-  test('joins the facing edges, right to left', () => {
-    expect(relatedPath(box(200, 300, 0), box(0, 100, 60))).toBe('M200,14 L100,74')
+  test('overlapping bars are joined by a short vertical line near the right end of the overlap', () => {
+    // Overlap is x 100..300, so the line drops at 286, from the upper bar's
+    // bottom (28) to the lower bar's top (60), whichever order they're given.
+    expect(relatedPath(box(100, 400, 0), box(40, 300, 60))).toBe('M286,28 V60')
+    expect(relatedPath(box(40, 300, 60), box(100, 400, 0))).toBe('M286,28 V60')
   })
 
-  test('overlapping bars connect centre to centre', () => {
-    expect(relatedPath(box(0, 100, 0), box(50, 150, 60))).toBe('M50,14 L100,74')
+  test('stays inside the visible lanes when a bar starts or ends beyond them', () => {
+    const bounds = { left: 0, right: 800 }
+    // Starts before the view: anchored at the visible left edge, not its real one.
+    expect(relatedPath(box(-500, 300, 0), box(40, 400, 60), bounds)).toBe('M286,28 V60')
+    // Runs past the view's right edge: anchored at the right edge.
+    expect(relatedPath(box(0, 5000, 0), box(0, 5000, 60), bounds)).toBe('M786,28 V60')
   })
 })
 
@@ -282,6 +292,7 @@ describe('syncBlockerOverlay', () => {
     const paths = overlay.querySelectorAll('.ts-blocker-arrows path')
     expect(paths).toHaveLength(1)
     expect(paths[0].getAttribute('marker-end')).toBeNull()
+    expect(paths[0].getAttribute('d')).toMatch(/^M[\d.,-]+ (H|V)/)
     expect(paths[0].getAttribute('stroke')).toBe('#7c3aed')
     el.remove()
   })

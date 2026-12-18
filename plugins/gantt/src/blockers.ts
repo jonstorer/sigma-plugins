@@ -288,13 +288,28 @@ export function elbowPath(from: Box, to: Box): string {
   return `M${x1},${y1} H${x1 + 8} V${gapY} H${x2 - 10} V${y2} H${x2}`
 }
 
-/** Straight, undirected segment between the facing edges of two boxes. */
-export function relatedPath(from: Box, to: Box): string {
-  const fromLeftOfTo = from.right <= to.left
-  const toLeftOfFrom = to.right <= from.left
-  const x1 = fromLeftOfTo ? from.right : toLeftOfFrom ? from.left : (from.left + from.right) / 2
-  const x2 = fromLeftOfTo ? to.left : toLeftOfFrom ? to.right : (to.left + to.right) / 2
-  return `M${x1},${midY(from)} L${x2},${midY(to)}`
+/**
+ * Route for an undirected related-items link. Bars with a clear gap between
+ * them use the usual elbow (earlier bar's end to later bar's start). Bars that
+ * overlap in time have no sensible "end to start" path, so they're joined by a
+ * short vertical line, dropped from the upper bar to the lower one at a point
+ * near the right end of their *visible* overlap. `bounds` is the visible lane
+ * area: a bar can start before the view (or end after it), and anchoring to its
+ * real edge would draw the line off the page.
+ */
+export function relatedPath(
+  from: Box,
+  to: Box,
+  bounds: { left: number; right: number } = { left: -Infinity, right: Infinity },
+): string {
+  const [first, second] = from.left <= to.left ? [from, to] : [to, from]
+  if (second.left >= first.right + 16) return elbowPath(first, second)
+  const lo = Math.max(first.left, second.left, bounds.left)
+  const hi = Math.min(first.right, second.right, bounds.right)
+  const [upper, lower] = from.top <= to.top ? [from, to] : [to, from]
+  if (hi <= lo || upper.bottom >= lower.top) return elbowPath(first, second)
+  const x = Math.max(lo, hi - 14)
+  return `M${x},${upper.bottom} V${lower.top}`
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -382,6 +397,9 @@ export function syncBlockerOverlay(
   if (lanes) {
     overlay.style.clipPath = `inset(${lanes.top - hostRect.top}px ${hostRect.right - lanes.right}px ${hostRect.bottom - lanes.bottom}px ${lanes.left - hostRect.left}px)`
   }
+  const visible = lanes
+    ? { left: lanes.left - hostRect.left, right: lanes.right - hostRect.left }
+    : undefined
   const boxOf = (id: string): Box | null => {
     const el = boxes.get(id)
     if (!el) return null
@@ -432,7 +450,8 @@ export function syncBlockerOverlay(
     }
   }
 
-  // Related items: a plain dotted line, no arrowhead (no direction).
+  // Related items: routed along the lanes (see relatedPath), dotted, with no
+  // arrowhead since there's no direction.
   const drawRelated = (to: string) => {
     const a = boxOf(selection.selfItemId)
     const b = boxOf(to)
@@ -444,7 +463,7 @@ export function syncBlockerOverlay(
       'stroke-linecap': 'round',
     }
     if (a && b) {
-      arrows.appendChild(svgEl('path', { ...style, d: relatedPath(a, b) }))
+      arrows.appendChild(svgEl('path', { ...style, d: relatedPath(a, b, visible) }))
     } else if (b) {
       const y = midY(b)
       arrows.appendChild(
